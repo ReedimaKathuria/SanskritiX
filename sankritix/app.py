@@ -4,13 +4,11 @@ import json
 import csv
 import hashlib
 from pathlib import Path
-from typing import TYPE_CHECKING
 from datetime import datetime, timezone
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 import streamlit as st
 
-from sankritix.explain import gradcam_overlay
 from sankritix.knowledge import (
     TRADITIONS,
     cbse_class_levels,
@@ -18,20 +16,18 @@ from sankritix.knowledge import (
     traditions_for_class_level,
     validate_traditions,
 )
+from sankritix.onnx_model import OnnxModel
 from sankritix.predict import (
     assess_prediction,
     predict_image,
     rank_predictions,
 )
 
-if TYPE_CHECKING:
-    import tensorflow as tf
-
-ARTIFACTS_DIR = Path("artifacts")
-MODEL_PATH = ARTIFACTS_DIR / "sankritix.keras"
-CLASS_NAMES_PATH = ARTIFACTS_DIR / "class_names.json"
-GUIDANCE_PATH = ARTIFACTS_DIR / "decision_guidance.json"
-REPORT_PATH = ARTIFACTS_DIR / "test_report.json"
+MODEL_DIR = Path(__file__).resolve().parents[1] / "model"
+MODEL_PATH = MODEL_DIR / "art_model.onnx"
+CLASS_NAMES_PATH = MODEL_DIR / "class_names.json"
+GUIDANCE_PATH = MODEL_DIR / "decision_guidance.json"
+REPORT_PATH = MODEL_DIR / "test_report.json"
 MANIFEST_PATH = Path("data/manifest.csv")
 DATASET_ARCHIVE = Path("data/Indian Paintings Dataset.zip")
 
@@ -334,10 +330,8 @@ st.markdown(
 )
 
 @st.cache_resource
-def load_model(model_path: str) -> tf.keras.Model:
-    import tensorflow as tf
-
-    return tf.keras.models.load_model(model_path)
+def load_model(model_path: str) -> OnnxModel:
+    return OnnxModel(model_path)
 
 
 def show_syllabus_badge(tradition: dict[str, object]) -> None:
@@ -462,7 +456,7 @@ def show_dataset_transparency() -> None:
         report = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
         accuracy = report.get("accuracy")
         if isinstance(accuracy, (int, float)):
-            st.write(f"Held-out test accuracy recorded by this run: **{accuracy:.1%}**")
+            st.write(f"Cross-validation accuracy of the current model: **{accuracy:.1%}**")
 
     st.warning(
         "The archive contains an MIT notice, but individual artwork reuse rights "
@@ -552,7 +546,7 @@ with identify_tab:
 
     if model is not None and uploaded_image is not None:
         try:
-            image = Image.open(uploaded_image)
+            image = ImageOps.exif_transpose(Image.open(uploaded_image))
             st.image(image, caption="Your image", use_container_width=True)
             ranked = rank_predictions(
                 predict_image(model, image),
@@ -603,8 +597,7 @@ with identify_tab:
             )
             if st.button("Generate attention map", key="generate_gradcam"):
                 try:
-                    attention = gradcam_overlay(
-                        model,
+                    attention = model.attention_overlay(
                         image,
                         class_names.index(best_name),
                     )
@@ -613,7 +606,7 @@ with identify_tab:
                 else:
                     st.image(
                         attention,
-                        caption="Grad-CAM attention overlay (exploratory only)",
+                        caption="Class attention overlay (exploratory only)",
                         use_container_width=True,
                     )
 

@@ -1,0 +1,7 @@
+{
+  "confidence_threshold": 0.5990191698074341,
+  "margin_threshold": 0.31766457855701447,
+  "correct_validation_samples": 811,
+  "correct_percentile": 10.0,
+  "method": "validation_correct_prediction_lower_percentile"
+}
